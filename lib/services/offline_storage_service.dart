@@ -41,10 +41,45 @@ class OfflineStorageService {
     final raw = sp.getString(_spKey);
     if (raw != null) {
       try {
+        final dir = await downloadsDir;
+        var migrated = false;
         final list = jsonDecode(raw) as List;
         for (final e in list) {
-          final rec = OfflineRecord.fromJson(e as Map<String, dynamic>);
+          var rec = OfflineRecord.fromJson(e as Map<String, dynamic>);
+          // iOS 沙盒容器 UUID 变化时（如 LiveContainer 重签/更新），按文件名重锚到当前 offline 目录
+          if (rec.localPath.isNotEmpty && !await File(rec.localPath).exists()) {
+            final sep = rec.localPath.lastIndexOf(Platform.pathSeparator);
+            final name = sep >= 0 ? rec.localPath.substring(sep + 1) : rec.localPath;
+            if (name.isNotEmpty) {
+              final candidate = '$dir/$name';
+              if (await File(candidate).exists()) {
+                rec = OfflineRecord(
+                  source: rec.source,
+                  id: rec.id,
+                  episodeIndex: rec.episodeIndex,
+                  title: rec.title,
+                  episodeTitle: rec.episodeTitle,
+                  coverUrl: rec.coverUrl,
+                  originalUrl: rec.originalUrl,
+                  localPath: candidate,
+                  container: rec.container,
+                  totalSegments: rec.totalSegments,
+                  doneSegments: rec.doneSegments,
+                  sizeBytes: rec.sizeBytes,
+                  status: rec.status,
+                  progress: rec.progress,
+                  error: rec.error,
+                  createdAt: rec.createdAt,
+                  totalEpisodes: rec.totalEpisodes,
+                );
+                migrated = true;
+              }
+            }
+          }
           _cache[rec.key] = rec;
+        }
+        if (migrated) {
+          await _persist();
         }
       } catch (_) {}
     }

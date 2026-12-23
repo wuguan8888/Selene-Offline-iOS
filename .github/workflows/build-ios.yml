@@ -1,0 +1,56 @@
+name: Build Selene Offline iOS IPA
+
+on:
+  push:
+    branches:
+      - offline-cache
+  workflow_dispatch:
+
+jobs:
+  build-ios:
+    name: Build unsigned iOS IPA
+    runs-on: macos-15
+    timeout-minutes: 45
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+
+      - name: Print toolchain versions
+        run: |
+          flutter --version
+          xcodebuild -version
+          pod --version
+
+      - name: Resolve Flutter dependencies
+        run: |
+          rm -f pubspec.lock
+          flutter pub get
+
+      - name: Build unsigned iOS app
+        run: flutter build ios --release --no-codesign
+
+      - name: Package unsigned IPA
+        run: |
+          test -d build/ios/iphoneos/Runner.app
+          rm -rf build/ios/ipa_stage
+          mkdir -p build/ios/ipa_stage/Payload
+          cp -R build/ios/iphoneos/Runner.app build/ios/ipa_stage/Payload/Runner.app
+          cd build/ios/ipa_stage
+          /usr/bin/zip -qry ../Selene-1.6.8-offline-ios-unsigned.ipa Payload
+          ls -lh ../Selene-1.6.8-offline-ios-unsigned.ipa
+          plutil -p Payload/Runner.app/Info.plist | grep -E "CFBundleIdentifier|CFBundleShortVersionString|DTSDKName|DTPlatformVersion|UIApplicationSceneManifest" -A 2 || true
+
+      - name: Upload unsigned IPA artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Selene-1.6.8-offline-ios-unsigned
+          path: build/ios/Selene-1.6.8-offline-ios-unsigned.ipa
+          if-no-files-found: error
+          retention-days: 14
